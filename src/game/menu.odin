@@ -113,11 +113,6 @@ menu_update :: proc(g: ^Game, input: platform.Input) {
 	click := input.mouse_left_released && m.pressed
 	if input.mouse_left_released do m.pressed = false
 
-	if input.pressed[.P] {
-		menu_close(g)
-		return
-	}
-
 	switch m.screen {
 	case .Main:
 		if input.pressed[.Escape] {
@@ -623,8 +618,7 @@ keyboard_layout :: proc() -> []Key_Cap {
 	key_add(&b, "W", callout = {"UP", .Top, 0, .Move})
 	keys_add(&b, "E")
 	key_add(&b, "R", callout = {"RETRY", .Top, 0, .System})
-	keys_add(&b, "TYUIO")
-	key_add(&b, "P", callout = {"PAUSE", .Top, 0, .System})
+	keys_add(&b, "TYUIOP")
 	keys_add(&b, "[]\\")
 	b.caps[len(b.caps) - 1].w = 1.5
 	key_row(&b)

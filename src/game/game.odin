@@ -91,7 +91,7 @@ update :: proc(g: ^Game, input: platform.Input, dt: f32) {
 		menu_update(g, input)
 		return
 	}
-	if input.pressed[.Escape] || input.pressed[.P] {
+	if input.pressed[.Escape] {
 		menu_open(g)
 		return
 	}
