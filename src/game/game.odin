@@ -1,46 +1,46 @@
 package game
 
-import "core:fmt"
 import "../platform"
+import "core:fmt"
 
-Vec2  :: [2]f32
+Vec2 :: [2]f32
 Color :: [4]f32
 
 Game :: struct {
-	player:     Player,
-	enemies:    [dynamic]Enemy,
-	bullets:    [dynamic]Bullet,
-	particles:  [dynamic]Particle,
-	pickups:    [dynamic]Pickup,
-	spawns:     [dynamic]Spawn,
-	cam:        Vec2,
-	cam_render: Vec2,
+	player:       Player,
+	enemies:      [dynamic]Enemy,
+	bullets:      [dynamic]Bullet,
+	particles:    [dynamic]Particle,
+	pickups:      [dynamic]Pickup,
+	spawns:       [dynamic]Spawn,
+	cam:          Vec2,
+	cam_render:   Vec2,
 	// Logical size in screen points; only changes through the settings menu since the window is not resizable.
-	window_size: Vec2,
-	half:       Vec2,
-	mouse:      Vec2,
-	shake:      f32,
-	level:      Level,
-	score:      int,
-	best:       int,
+	window_size:  Vec2,
+	half:         Vec2,
+	mouse:        Vec2,
+	shake:        f32,
+	level:        Level,
+	score:        int,
+	best:         int,
 	// Depth of the room being fought in; scales enemy stats.
-	threat:     int,
-	floor:      int,
+	threat:       int,
+	floor:        int,
 	// Set when the boss dies; the upgrade screen opens once floor_done_t runs out.
 	floor_done:   bool,
 	floor_done_t: f32,
-	upgrade:    Upgrade_Screen,
-	banner:     string,
+	upgrade:      Upgrade_Screen,
+	banner:       string,
 	// Backs banners with formatted text, which must outlive the per-frame temp allocator.
-	banner_buf: [32]u8,
-	banner_col: Color,
-	banner_t:   f32,
-	time:       f32,
-	over:       bool,
-	paused:     bool,
+	banner_buf:   [32]u8,
+	banner_col:   Color,
+	banner_t:     f32,
+	time:         f32,
+	over:         bool,
+	paused:       bool,
 	// Counts down after a first retry press; a second press inside the window restarts.
-	retry_t:    f32,
-	menu:       Menu,
+	retry_t:      f32,
+	menu:         Menu,
 }
 
 init :: proc(g: ^Game, window_size: Vec2) {
@@ -64,7 +64,10 @@ reset :: proc(g: ^Game) {
 	clear(&g.particles)
 	clear(&g.pickups)
 	clear(&g.spawns)
-	g.player = {hp = PLAYER_MAX_HP, aim = {1, 0}}
+	g.player = {
+		hp  = PLAYER_MAX_HP,
+		aim = {1, 0},
+	}
 	g.cam = {}
 	g.shake = 0
 	g.score = 0
@@ -98,7 +101,7 @@ update :: proc(g: ^Game, input: platform.Input, dt: f32) {
 	}
 	g.retry_t -= dt
 	if input.pressed[.R] {
-		if run_ended(g) || g.retry_t > 0 {
+		if g.over || g.retry_t > 0 {
 			reset(g)
 		} else {
 			g.retry_t = RETRY_CONFIRM_TIME
@@ -125,10 +128,6 @@ update :: proc(g: ^Game, input: platform.Input, dt: f32) {
 	pickups_update(g, dt)
 	particles_update(g, dt)
 	camera_update(g, mouse_world, dt)
-}
-
-run_ended :: proc(g: ^Game) -> bool {
-	return g.over
 }
 
 next_floor :: proc(g: ^Game) {

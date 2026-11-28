@@ -1,8 +1,8 @@
 package game
 
+import "../renderer"
 import "core:fmt"
 import "core:math/linalg"
-import "../renderer"
 
 hud_draw :: proc(g: ^Game) {
 	p := g.player
@@ -32,27 +32,47 @@ hud_draw :: proc(g: ^Game) {
 	minimap_draw(g, {screen.x - 20, 84})
 	boss_bar_draw(g)
 
-	if g.banner_t > 0 && !run_ended(g) && !g.upgrade.active {
+	if g.banner_t > 0 && !g.over && !g.upgrade.active {
 		a := min(g.banner_t, 1)
-		renderer.draw_text_centered(g.banner, {g.half.x, g.half.y - 140}, 8, with_alpha(g.banner_col, a))
+		renderer.draw_text_centered(
+			g.banner,
+			{g.half.x, g.half.y - 140},
+			8,
+			with_alpha(g.banner_col, a),
+		)
 	}
 
 	if g.over {
 		renderer.rect_screen({0, 0}, screen, {0, 0, 0, 0.55})
 		renderer.draw_text_centered("GAME OVER", {g.half.x, g.half.y - 80}, 10, COL_CHASER)
-		renderer.draw_text_centered(fmt.tprintf("SCORE %d   FLOOR %d", g.score, g.floor), {g.half.x, g.half.y + 20}, 4, COL_WHITE)
+		renderer.draw_text_centered(
+			fmt.tprintf("SCORE %d   FLOOR %d", g.score, g.floor),
+			{g.half.x, g.half.y + 20},
+			4,
+			COL_WHITE,
+		)
 		renderer.draw_text_centered("PRESS R TO RETRY", {g.half.x, g.half.y + 70}, 3, COL_UI_DIM)
 	}
 
-	if g.retry_t > 0 && !run_ended(g) && !g.paused {
+	if g.retry_t > 0 && !g.over && !g.paused {
 		a := min(g.retry_t / 0.3, 1)
-		renderer.draw_text_centered("PRESS R AGAIN TO RETRY", {g.half.x, g.half.y + 120}, 3, with_alpha(COL_SHOOTER, a))
+		renderer.draw_text_centered(
+			"PRESS R AGAIN TO RETRY",
+			{g.half.x, g.half.y + 120},
+			3,
+			with_alpha(COL_SHOOTER, a),
+		)
 	}
 
 	in_start := g.level.rooms[g.level.current].kind == .Start
 	if in_start && g.floor == 1 && cleared == 0 && !g.over && !g.paused {
 		controls := "WASD MOVE   MOUSE AIM   CLICK SHOOT   SPACE DASH   ESC PAUSE"
-		renderer.draw_text_centered(controls, {g.half.x, screen.y - 50}, 2, with_alpha(COL_UI_DIM, 0.8))
+		renderer.draw_text_centered(
+			controls,
+			{g.half.x, screen.y - 50},
+			2,
+			with_alpha(COL_UI_DIM, 0.8),
+		)
 	}
 
 	if g.upgrade.active do upgrade_draw(g)
@@ -89,10 +109,12 @@ minimap_draw :: proc(g: ^Game, top_right: Vec2) {
 		renderer.rect_screen(p, cell, col)
 
 		// Only east and south links are drawn so each door is drawn once.
-		if room.doors[.East] && room_known(lv, lv.rooms[room_at(lv, room.cell + DIR_STEP[.East])]) {
+		if room.doors[.East] &&
+		   room_known(lv, lv.rooms[room_at(lv, room.cell + DIR_STEP[.East])]) {
 			renderer.rect_screen(p + Vec2{cell.x, cell.y * 0.5 - 1.5}, {gap, 3}, link_col)
 		}
-		if room.doors[.South] && room_known(lv, lv.rooms[room_at(lv, room.cell + DIR_STEP[.South])]) {
+		if room.doors[.South] &&
+		   room_known(lv, lv.rooms[room_at(lv, room.cell + DIR_STEP[.South])]) {
 			renderer.rect_screen(p + Vec2{cell.x * 0.5 - 1.5, cell.y}, {3, gap}, link_col)
 		}
 	}

@@ -66,7 +66,7 @@ player_update :: proc(g: ^Game, input: platform.Input, mouse_world: Vec2, dt: f3
 
 damage_player :: proc(g: ^Game, amount: f32) {
 	p := &g.player
-	if p.invuln > 0 || p.dash_t > 0 || run_ended(g) do return
+	if p.invuln > 0 || p.dash_t > 0 || g.over do return
 	p.hp -= amount
 	p.invuln = INVULN_TIME
 	add_shake(g, 12)
