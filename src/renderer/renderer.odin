@@ -1,0 +1,294 @@
+package renderer
+
+import "base:runtime"
+import "core:fmt"
+import "core:sync"
+import "vendor:glfw"
+import "vendor:wgpu"
+import "vendor:wgpu/glfwglue"
+
+SHADER :: #load("../../assets/shaders/shapes.wgsl", string)
+
+CLEAR_COLOR :: wgpu.Color{0.015, 0.015, 0.04, 1}
+
+@(private)
+Uniforms :: struct {
+	cam:  Vec2,
+	half: Vec2,
+	time: f32,
+	_:    [3]f32,
+}
+
+@(private)
+GPU :: struct {
+	instance:     wgpu.Instance,
+	surface:      wgpu.Surface,
+	adapter:      wgpu.Adapter,
+	device:       wgpu.Device,
+	queue:        wgpu.Queue,
+	config:       wgpu.SurfaceConfiguration,
+	pipeline:     wgpu.RenderPipeline,
+	uniform_buf:  wgpu.Buffer,
+	instance_buf: wgpu.Buffer,
+	bind_group:   wgpu.BindGroup,
+}
+
+@(private)
+gpu: GPU
+
+init :: proc(window: glfw.WindowHandle) {
+	gpu.instance = wgpu.CreateInstance(nil)
+	gpu.surface = glfwglue.GetSurface(gpu.instance, window)
+
+	wgpu.InstanceRequestAdapter(
+		gpu.instance,
+		&{compatibleSurface = gpu.surface, powerPreference = .HighPerformance},
+		{mode = .AllowProcessEvents, callback = on_adapter},
+	)
+	for gpu.adapter == nil do wgpu.InstanceProcessEvents(gpu.instance)
+
+	wgpu.AdapterRequestDevice(
+		gpu.adapter,
+		&{uncapturedErrorCallbackInfo = {callback = on_device_error}},
+		{mode = .AllowProcessEvents, callback = on_device},
+	)
+	for gpu.device == nil do wgpu.InstanceProcessEvents(gpu.instance)
+	gpu.queue = wgpu.DeviceGetQueue(gpu.device)
+
+	configure_surface(window)
+	create_pipeline()
+
+	gpu.uniform_buf = wgpu.DeviceCreateBuffer(
+		gpu.device,
+		&{usage = {.Uniform, .CopyDst}, size = size_of(Uniforms)},
+	)
+	gpu.instance_buf = wgpu.DeviceCreateBuffer(
+		gpu.device,
+		&{usage = {.Vertex, .CopyDst}, size = MAX_INSTANCES * size_of(Instance)},
+	)
+
+	entry := wgpu.BindGroupEntry {
+		binding = 0,
+		buffer  = gpu.uniform_buf,
+		size    = size_of(Uniforms),
+	}
+	gpu.bind_group = wgpu.DeviceCreateBindGroup(
+		gpu.device,
+		&{
+			layout = wgpu.RenderPipelineGetBindGroupLayout(gpu.pipeline, 0),
+			entryCount = 1,
+			entries = &entry,
+		},
+	)
+
+	frames_init()
+}
+
+shutdown :: proc() {
+	frames_destroy()
+	wgpu.BindGroupRelease(gpu.bind_group)
+	wgpu.BufferRelease(gpu.instance_buf)
+	wgpu.BufferRelease(gpu.uniform_buf)
+	wgpu.RenderPipelineRelease(gpu.pipeline)
+	wgpu.SurfaceUnconfigure(gpu.surface)
+	wgpu.QueueRelease(gpu.queue)
+	wgpu.DeviceRelease(gpu.device)
+	wgpu.AdapterRelease(gpu.adapter)
+	wgpu.SurfaceRelease(gpu.surface)
+	wgpu.InstanceRelease(gpu.instance)
+	gpu = {}
+}
+
+render_frame :: proc() {
+	sync.lock(&frame_mutex)
+	framebuffer := latest_framebuffer
+	sync.unlock(&frame_mutex)
+
+	if framebuffer.x == 0 || framebuffer.y == 0 do return
+	if u32(framebuffer.x) != gpu.config.width || u32(framebuffer.y) != gpu.config.height {
+		gpu.config.width, gpu.config.height = u32(framebuffer.x), u32(framebuffer.y)
+		wgpu.SurfaceConfigure(gpu.surface, &gpu.config)
+	}
+
+	st := wgpu.SurfaceGetCurrentTexture(gpu.surface)
+	switch st.status {
+	case .SuccessOptimal, .SuccessSuboptimal:
+	case .Timeout, .Outdated, .Lost:
+		if st.texture != nil do wgpu.TextureRelease(st.texture)
+		wgpu.SurfaceConfigure(gpu.surface, &gpu.config)
+		return
+	case .Occluded:
+		return
+	case .Error:
+		panic("failed to acquire surface texture")
+	}
+	defer wgpu.TextureRelease(st.texture)
+
+	take_frame()
+	u := Uniforms {
+		cam  = front.camera,
+		half = front.half_extent,
+		time = front.time,
+	}
+	wgpu.QueueWriteBuffer(gpu.queue, gpu.uniform_buf, 0, &u, size_of(u))
+	n := len(front.instances)
+	if n > 0 {
+		wgpu.QueueWriteBuffer(
+			gpu.queue,
+			gpu.instance_buf,
+			0,
+			raw_data(front.instances),
+			uint(n * size_of(Instance)),
+		)
+	}
+
+	view := wgpu.TextureCreateView(st.texture, nil)
+	defer wgpu.TextureViewRelease(view)
+
+	enc := wgpu.DeviceCreateCommandEncoder(gpu.device, nil)
+	defer wgpu.CommandEncoderRelease(enc)
+
+	att := wgpu.RenderPassColorAttachment {
+		view       = view,
+		depthSlice = wgpu.DEPTH_SLICE_UNDEFINED,
+		loadOp     = .Clear,
+		storeOp    = .Store,
+		clearValue = CLEAR_COLOR,
+	}
+	pass := wgpu.CommandEncoderBeginRenderPass(
+		enc,
+		&{colorAttachmentCount = 1, colorAttachments = &att},
+	)
+	if n > 0 {
+		wgpu.RenderPassEncoderSetPipeline(pass, gpu.pipeline)
+		wgpu.RenderPassEncoderSetBindGroup(pass, 0, gpu.bind_group)
+		wgpu.RenderPassEncoderSetVertexBuffer(
+			pass,
+			0,
+			gpu.instance_buf,
+			0,
+			u64(n * size_of(Instance)),
+		)
+		wgpu.RenderPassEncoderDraw(pass, 6, u32(n), 0, 0)
+	}
+	wgpu.RenderPassEncoderEnd(pass)
+	wgpu.RenderPassEncoderRelease(pass)
+
+	cmd := wgpu.CommandEncoderFinish(enc, nil)
+	defer wgpu.CommandBufferRelease(cmd)
+	wgpu.QueueSubmit(gpu.queue, {cmd})
+	wgpu.SurfacePresent(gpu.surface)
+}
+
+@(private)
+configure_surface :: proc(window: glfw.WindowHandle) {
+	caps, status := wgpu.SurfaceGetCapabilities(gpu.surface, gpu.adapter)
+	if status != .Success || caps.formatCount == 0 do panic("surface has no supported formats")
+	defer wgpu.SurfaceCapabilitiesFreeMembers(caps)
+
+	// Prefer a non-sRGB format so hand-picked neon colors appear as authored.
+	format := caps.formats[0]
+	for f in caps.formats[:caps.formatCount] {
+		if f == .BGRA8Unorm || f == .RGBA8Unorm {
+			format = f
+			break
+		}
+	}
+
+	fw, fh := glfw.GetFramebufferSize(window)
+	gpu.config = wgpu.SurfaceConfiguration {
+		device      = gpu.device,
+		format      = format,
+		usage       = {.RenderAttachment},
+		width       = u32(fw),
+		height      = u32(fh),
+		alphaMode   = caps.alphaModes[0],
+		presentMode = .Fifo,
+	}
+	wgpu.SurfaceConfigure(gpu.surface, &gpu.config)
+}
+
+@(private)
+create_pipeline :: proc() {
+	module := wgpu.DeviceCreateShaderModule(
+		gpu.device,
+		&{nextInChain = &wgpu.ShaderSourceWGSL{sType = .ShaderSourceWGSL, code = SHADER}},
+	)
+	defer wgpu.ShaderModuleRelease(module)
+
+	attrs := [6]wgpu.VertexAttribute {
+		{format = .Float32x2, offset = u64(offset_of(Instance, pos)), shaderLocation = 0},
+		{format = .Float32x2, offset = u64(offset_of(Instance, size)), shaderLocation = 1},
+		{format = .Float32, offset = u64(offset_of(Instance, rot)), shaderLocation = 2},
+		{format = .Uint32, offset = u64(offset_of(Instance, kind)), shaderLocation = 3},
+		{format = .Float32x4, offset = u64(offset_of(Instance, color)), shaderLocation = 4},
+		{format = .Float32x2, offset = u64(offset_of(Instance, dir)), shaderLocation = 5},
+	}
+	layout := wgpu.VertexBufferLayout {
+		stepMode       = .Instance,
+		arrayStride    = size_of(Instance),
+		attributeCount = len(attrs),
+		attributes     = &attrs[0],
+	}
+	// Premultiplied alpha; the shader emits zero alpha for additive glows.
+	blend := wgpu.BlendState {
+		color = {operation = .Add, srcFactor = .One, dstFactor = .OneMinusSrcAlpha},
+		alpha = {operation = .Add, srcFactor = .One, dstFactor = .OneMinusSrcAlpha},
+	}
+	target := wgpu.ColorTargetState {
+		format    = gpu.config.format,
+		blend     = &blend,
+		writeMask = wgpu.ColorWriteMaskFlags_All,
+	}
+	fragment := wgpu.FragmentState {
+		module      = module,
+		entryPoint  = "fs",
+		targetCount = 1,
+		targets     = &target,
+	}
+
+	gpu.pipeline = wgpu.DeviceCreateRenderPipeline(
+		gpu.device,
+		&{
+			vertex = {module = module, entryPoint = "vs", bufferCount = 1, buffers = &layout},
+			fragment = &fragment,
+			primitive = {topology = .TriangleList},
+			multisample = {count = 1, mask = 0xFFFFFFFF},
+		},
+	)
+}
+
+@(private)
+on_adapter :: proc "c" (
+	status: wgpu.RequestAdapterStatus,
+	adapter: wgpu.Adapter,
+	message: wgpu.StringView,
+	userdata1, userdata2: rawptr,
+) {
+	context = runtime.default_context()
+	if status != .Success do fmt.panicf("request adapter failed: %s", message)
+	gpu.adapter = adapter
+}
+
+@(private)
+on_device :: proc "c" (
+	status: wgpu.RequestDeviceStatus,
+	device: wgpu.Device,
+	message: wgpu.StringView,
+	userdata1, userdata2: rawptr,
+) {
+	context = runtime.default_context()
+	if status != .Success do fmt.panicf("request device failed: %s", message)
+	gpu.device = device
+}
+
+@(private)
+on_device_error :: proc "c" (
+	device: ^wgpu.Device,
+	type: wgpu.ErrorType,
+	message: wgpu.StringView,
+	userdata1, userdata2: rawptr,
+) {
+	context = runtime.default_context()
+	fmt.eprintfln("wgpu error (%v): %s", type, message)
+}
