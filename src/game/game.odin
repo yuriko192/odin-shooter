@@ -41,6 +41,12 @@ Game :: struct {
 	// Counts down after a first retry press; a second press inside the window restarts.
 	retry_t:       f32,
 	menu:          Menu,
+	console:       Console,
+	map_open:      bool,
+	// Set by /showmap; deliberately survives retries and new floors until /hidemap.
+	map_reveal:    bool,
+	// Console cheat; like map_reveal it survives retries until toggled off.
+	god_mode:      bool,
 }
 
 init :: proc(g: ^Game, window_size: Vec2) {
@@ -81,6 +87,7 @@ reset :: proc(g: ^Game) {
 	level_generate(&g.level)
 	g.paused = false
 	g.retry_t = 0
+	g.map_open = false
 }
 
 update :: proc(g: ^Game, input: platform.Input, dt: f32) {
@@ -91,14 +98,33 @@ update :: proc(g: ^Game, input: platform.Input, dt: f32) {
 		menu_update(g, input)
 		return
 	}
+	console_tick(g, dt)
+	input := input
+	if g.console.open {
+		console_update(g, input, dt)
+		// The run keeps going, but keys typed into the console must not also move, dash or retry.
+		input.down, input.pressed = {}, {}
+		input.text_len, input.backspace = 0, 0
+	}
 	if input.pressed[.Escape] {
-		menu_open(g)
-		return
+		if g.map_open && !g.over {
+			g.map_open = false
+		} else {
+			menu_open(g)
+			return
+		}
 	}
 	if g.upgrade.active {
+		// The console is hidden behind the upgrade screen, so it must not keep capturing keys.
+		g.console.open = false
 		upgrade_update(g, input, dt)
 		return
 	}
+	if console_wants_open(input) {
+		console_open(g)
+		return
+	}
+	if input.pressed[.M] do g.map_open = !g.map_open
 	g.retry_t -= dt
 	if input.pressed[.R] {
 		if g.over || g.retry_t > 0 {

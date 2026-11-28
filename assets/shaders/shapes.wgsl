@@ -5,6 +5,8 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var font_tex: texture_2d<f32>;
+@group(0) @binding(2) var font_smp: sampler;
 
 struct VOut {
     @builtin(position) pos: vec4f,
@@ -13,6 +15,7 @@ struct VOut {
     @location(2) @interpolate(flat) kind: u32,
     @location(3) color: vec4f,
     @location(4) world: vec2f,
+    @location(5) uv: vec2f,
 };
 
 const SHAPE_BOX:  u32 = 1u;
@@ -20,6 +23,10 @@ const SHAPE_RING: u32 = 2u;
 const SHAPE_SHIP: u32 = 3u;
 const SHAPE_GRID: u32 = 4u;
 const SHAPE_GLOW: u32 = 5u;
+const SHAPE_GLYPH: u32 = 6u;
+
+// Must match the microui default atlas size.
+const FONT_ATLAS: f32 = 128.0;
 
 @vertex
 fn vs(
@@ -30,6 +37,7 @@ fn vs(
     @location(3) ikind: u32,
     @location(4) icol:  vec4f,
     @location(5) idir:  vec2f,
+    @location(6) iuv:   vec4f,
 ) -> VOut {
     var corners = array<vec2f, 6>(
         vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
@@ -54,6 +62,7 @@ fn vs(
     o.kind  = ikind;
     o.color = icol;
     o.world = world;
+    o.uv    = (iuv.xy + (corners[vi] * 0.5 + 0.5) * iuv.zw) / FONT_ATLAS;
     return o;
 }
 
@@ -90,6 +99,9 @@ fn fs(v: VOut) -> @location(0) vec4f {
 
     a = select(a, g * g * 1.8, k == SHAPE_GLOW);
     a = select(a, grid,  k == SHAPE_GRID);
+    // Explicit LOD: implicit-derivative sampling would need uniform control flow like fwidth().
+    let glyph = textureSampleLevel(font_tex, font_smp, v.uv, 0.0).r;
+    a = select(a, glyph, k == SHAPE_GLYPH);
 
     let alpha = a * v.color.a;
     // Premultiplied output; glow writes zero alpha so the blend becomes additive.

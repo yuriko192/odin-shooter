@@ -25,6 +25,8 @@ init :: proc(width, height: i32, title: cstring) -> bool {
 		glfw.Terminate()
 		return false
 	}
+	glfw.SetCharCallback(window, char_callback)
+	glfw.SetKeyCallback(window, key_callback)
 	return true
 }
 

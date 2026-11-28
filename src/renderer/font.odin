@@ -1,5 +1,8 @@
 package renderer
 
+import "core:math"
+import mu "vendor:microui"
+
 // 5x7 bitmap font; bit 4 of each row is the leftmost column.
 
 GLYPH_W     :: 5
@@ -92,4 +95,41 @@ draw_text :: proc(s: string, top_left: Vec2, px: f32, color: Color) {
 
 draw_text_centered :: proc(s: string, top_center: Vec2, px: f32, color: Color) {
 	draw_text(s, {top_center.x - text_width(s, px) * 0.5, top_center.y}, px, color)
+}
+
+// Proportional ASCII font from microui's built-in atlas, for free-form text the 5x7 font cannot show.
+UI_FONT_H :: 17
+
+@(private)
+ui_glyph :: proc(c: u8) -> mu.Rect {
+	ch := c if c >= ' ' && c <= '~' else '?'
+	return mu.default_atlas[mu.DEFAULT_ATLAS_FONT + int(ch)]
+}
+
+ui_text_width :: proc(s: string, scale: f32 = 1) -> f32 {
+	w: i32
+	for i in 0 ..< len(s) do w += ui_glyph(s[i]).w
+	return f32(w) * scale
+}
+
+// Snaps to whole points so nearest sampling never splits a texel.
+draw_ui_text :: proc(s: string, top_left: Vec2, color: Color, scale: f32 = 1) {
+	x, y := math.round(top_left.x), math.round(top_left.y)
+	for i in 0 ..< len(s) {
+		r := ui_glyph(s[i])
+		size := Vec2{f32(r.w), f32(r.h)} * scale
+		if s[i] != ' ' {
+			push_instance(
+				Instance {
+					pos = screen_to_world({x, y} + size * 0.5),
+					size = size,
+					dir = {1, 0},
+					kind = .Glyph,
+					color = color,
+					uv = {f32(r.x), f32(r.y), f32(r.w), f32(r.h)},
+				},
+			)
+		}
+		x += size.x
+	}
 }

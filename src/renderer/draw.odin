@@ -15,6 +15,7 @@ Shape :: enum u32 {
 	Ship,
 	Grid,
 	Glow,
+	Glyph,
 }
 
 Instance :: struct {
@@ -24,6 +25,8 @@ Instance :: struct {
 	dir:   Vec2, // Raw facing vector; the shader normalizes it and composes it with `rot` so the CPU does no trig or sqrt.
 	kind:  Shape,
 	color: Color,
+	// Font atlas rect in texels {x, y, w, h}; only read by .Glyph.
+	uv:    [4]f32,
 }
 
 Frame :: struct {

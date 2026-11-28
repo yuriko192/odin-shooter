@@ -1,9 +1,9 @@
 package game
 
-import "core:fmt"
-import "core:math/rand"
 import "../platform"
 import "../renderer"
+import "core:fmt"
+import "core:math/rand"
 
 Upgrade_Kind :: enum {
 	Damage,
@@ -24,13 +24,13 @@ Upgrade_Info :: struct {
 
 @(rodata)
 UPGRADES := [Upgrade_Kind]Upgrade_Info {
-	.Damage    = {"POWER",      "+30% BULLET DAMAGE",  8, COL_CHASER},
-	.Fire_Rate = {"OVERCLOCK",  "+15% FIRE RATE",      6, COL_SHOOTER},
-	.Multishot = {"SPLIT SHOT", "+1 BULLET PER SHOT",  3, COL_BULLET},
-	.Max_HP    = {"PLATING",    "+25 MAX HP AND HEAL", 6, COL_HEAL},
-	.Speed     = {"THRUSTERS",  "+10% MOVE SPEED",     4, COL_PLAYER},
-	.Dash      = {"BLINK CORE", "-20% DASH COOLDOWN",  4, COL_TANK},
-	.Siphon    = {"SIPHON",     "KILLS HEAL +1 HP",    5, COL_BOSS},
+	.Damage    = {"POWER", "+30% BULLET DAMAGE", 8, COL_CHASER},
+	.Fire_Rate = {"OVERCLOCK", "+15% FIRE RATE", 6, COL_SHOOTER},
+	.Multishot = {"SPLIT SHOT", "+1 BULLET PER SHOT", 3, COL_BULLET},
+	.Max_HP    = {"PLATING", "+25 MAX HP AND HEAL", 6, COL_HEAL},
+	.Speed     = {"THRUSTERS", "+10% MOVE SPEED", 4, COL_PLAYER},
+	.Dash      = {"BLINK CORE", "-20% DASH COOLDOWN", 4, COL_TANK},
+	.Siphon    = {"SIPHON", "KILLS HEAL +1 HP", 5, COL_BOSS},
 }
 
 Upgrade_Screen :: struct {
@@ -43,12 +43,15 @@ Upgrade_Screen :: struct {
 	last_mouse: Vec2,
 	// Same release-click rule as the menu: only a press that began on this screen counts.
 	pressed:    bool,
+	// Opened by /upgrade: picking only closes the screen instead of advancing the floor.
+	bonus:      bool,
 }
 
 CARD_SIZE :: Vec2{280, 320}
-CARD_GAP  :: 30
+CARD_GAP :: 30
 
-upgrade_open :: proc(g: ^Game) {
+// Returns false when every upgrade is maxed, in which case a floor-clear open skips straight to the next floor.
+upgrade_open :: proc(g: ^Game, bonus := false) -> bool {
 	pool: [len(Upgrade_Kind)]Upgrade_Kind
 	n := 0
 	for kind in Upgrade_Kind {
@@ -58,15 +61,21 @@ upgrade_open :: proc(g: ^Game) {
 		}
 	}
 	if n == 0 {
-		next_floor(g)
-		return
+		if !bonus do next_floor(g)
+		return false
 	}
 	rand.shuffle(pool[:n])
 	u := &g.upgrade
-	u^ = {active = true, lock_t = UPGRADE_INPUT_LOCK, last_mouse = g.mouse}
+	u^ = {
+		active     = true,
+		lock_t     = UPGRADE_INPUT_LOCK,
+		last_mouse = g.mouse,
+		bonus      = bonus,
+	}
 	u.count = min(n, UPGRADE_CHOICES)
 	copy(u.options[:], pool[:u.count])
 	u.sel = u.count / 2
+	return true
 }
 
 upgrade_update :: proc(g: ^Game, input: platform.Input, dt: f32) {
@@ -104,6 +113,11 @@ upgrade_pick :: proc(g: ^Game, kind: Upgrade_Kind) {
 	p.upgrades[kind] += 1
 	if kind == .Max_HP do p.hp = min(p.hp + 25, player_max_hp(p^))
 	g.upgrade.active = false
+	if g.upgrade.bonus {
+		info := UPGRADES[kind]
+		console_output(g, fmt.tprintf("Picked %s (LV %d): %s", info.name, p.upgrades[kind], info.desc), info.color)
+		return
+	}
 	next_floor(g)
 }
 
@@ -119,8 +133,13 @@ upgrade_draw :: proc(g: ^Game) {
 	// Oversized because box corners are rounded relative to their size.
 	renderer.rect_screen({-200, -200}, screen + 400, {0.01, 0.02, 0.06, 0.82})
 
-	title := fmt.tprintf("FLOOR %d CLEARED", g.floor)
-	renderer.draw_text_centered(title, {g.half.x, g.half.y - 270}, fit_px(title, screen.x - 40, 7), COL_BOSS)
+	title := "BONUS UPGRADE" if u.bonus else fmt.tprintf("FLOOR %d CLEARED", g.floor)
+	renderer.draw_text_centered(
+		title,
+		{g.half.x, g.half.y - 270},
+		fit_px(title, screen.x - 40, 7),
+		COL_BOSS,
+	)
 	renderer.draw_text_centered("CHOOSE AN UPGRADE", {g.half.x, g.half.y - 190}, 3, COL_UI_DIM)
 
 	ready := u.lock_t <= 0
@@ -147,8 +166,18 @@ card_draw :: proc(g: ^Game, r: Rect, kind: Upgrade_Kind, selected: bool) {
 
 	inner := r.size.x - 32
 	name_col := COL_WHITE if selected else with_alpha(COL_WHITE, 0.8)
-	renderer.draw_text_centered(info.name, {icon.x, r.pos.y + 150}, fit_px(info.name, inner, 4), name_col)
-	renderer.draw_text_centered(info.desc, {icon.x, r.pos.y + 200}, fit_px(info.desc, inner, 2), COL_UI_DIM)
+	renderer.draw_text_centered(
+		info.name,
+		{icon.x, r.pos.y + 150},
+		fit_px(info.name, inner, 4),
+		name_col,
+	)
+	renderer.draw_text_centered(
+		info.desc,
+		{icon.x, r.pos.y + 200},
+		fit_px(info.desc, inner, 2),
+		COL_UI_DIM,
+	)
 
 	lvl := g.player.upgrades[kind]
 	level := fmt.tprintf("LV %d > %d", lvl, lvl + 1)

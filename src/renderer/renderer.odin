@@ -4,6 +4,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:sync"
 import "vendor:glfw"
+import mu "vendor:microui"
 import "vendor:wgpu"
 import "vendor:wgpu/glfwglue"
 
@@ -31,6 +32,9 @@ GPU :: struct {
 	uniform_buf:  wgpu.Buffer,
 	instance_buf: wgpu.Buffer,
 	bind_group:   wgpu.BindGroup,
+	font_tex:     wgpu.Texture,
+	font_view:    wgpu.TextureView,
+	font_sampler: wgpu.Sampler,
 }
 
 @(private)
@@ -67,17 +71,19 @@ init :: proc(window: glfw.WindowHandle) {
 		&{usage = {.Vertex, .CopyDst}, size = MAX_INSTANCES * size_of(Instance)},
 	)
 
-	entry := wgpu.BindGroupEntry {
-		binding = 0,
-		buffer  = gpu.uniform_buf,
-		size    = size_of(Uniforms),
+	create_font_texture()
+
+	entries := [3]wgpu.BindGroupEntry {
+		{binding = 0, buffer = gpu.uniform_buf, size = size_of(Uniforms)},
+		{binding = 1, textureView = gpu.font_view},
+		{binding = 2, sampler = gpu.font_sampler},
 	}
 	gpu.bind_group = wgpu.DeviceCreateBindGroup(
 		gpu.device,
 		&{
 			layout = wgpu.RenderPipelineGetBindGroupLayout(gpu.pipeline, 0),
-			entryCount = 1,
-			entries = &entry,
+			entryCount = len(entries),
+			entries = &entries[0],
 		},
 	)
 
@@ -87,6 +93,9 @@ init :: proc(window: glfw.WindowHandle) {
 shutdown :: proc() {
 	frames_destroy()
 	wgpu.BindGroupRelease(gpu.bind_group)
+	wgpu.SamplerRelease(gpu.font_sampler)
+	wgpu.TextureViewRelease(gpu.font_view)
+	wgpu.TextureRelease(gpu.font_tex)
 	wgpu.BufferRelease(gpu.instance_buf)
 	wgpu.BufferRelease(gpu.uniform_buf)
 	wgpu.RenderPipelineRelease(gpu.pipeline)
@@ -216,13 +225,14 @@ create_pipeline :: proc() {
 	)
 	defer wgpu.ShaderModuleRelease(module)
 
-	attrs := [6]wgpu.VertexAttribute {
+	attrs := [7]wgpu.VertexAttribute {
 		{format = .Float32x2, offset = u64(offset_of(Instance, pos)), shaderLocation = 0},
 		{format = .Float32x2, offset = u64(offset_of(Instance, size)), shaderLocation = 1},
 		{format = .Float32, offset = u64(offset_of(Instance, rot)), shaderLocation = 2},
 		{format = .Uint32, offset = u64(offset_of(Instance, kind)), shaderLocation = 3},
 		{format = .Float32x4, offset = u64(offset_of(Instance, color)), shaderLocation = 4},
 		{format = .Float32x2, offset = u64(offset_of(Instance, dir)), shaderLocation = 5},
+		{format = .Float32x4, offset = u64(offset_of(Instance, uv)), shaderLocation = 6},
 	}
 	layout := wgpu.VertexBufferLayout {
 		stepMode       = .Instance,
@@ -254,6 +264,44 @@ create_pipeline :: proc() {
 			fragment = &fragment,
 			primitive = {topology = .TriangleList},
 			multisample = {count = 1, mask = 0xFFFFFFFF},
+		},
+	)
+}
+
+@(private)
+create_font_texture :: proc() {
+	size := wgpu.Extent3D{mu.DEFAULT_ATLAS_WIDTH, mu.DEFAULT_ATLAS_HEIGHT, 1}
+	gpu.font_tex = wgpu.DeviceCreateTexture(
+		gpu.device,
+		&{
+			usage = {.TextureBinding, .CopyDst},
+			dimension = ._2D,
+			size = size,
+			format = .R8Unorm,
+			mipLevelCount = 1,
+			sampleCount = 1,
+		},
+	)
+	wgpu.QueueWriteTexture(
+		gpu.queue,
+		&{texture = gpu.font_tex},
+		&mu.default_atlas_alpha[0],
+		len(mu.default_atlas_alpha),
+		&{bytesPerRow = mu.DEFAULT_ATLAS_WIDTH, rowsPerImage = mu.DEFAULT_ATLAS_HEIGHT},
+		&size,
+	)
+	gpu.font_view = wgpu.TextureCreateView(gpu.font_tex, nil)
+	// Nearest keeps the pixel font crisp; text is only drawn at whole-number scales.
+	gpu.font_sampler = wgpu.DeviceCreateSampler(
+		gpu.device,
+		&{
+			addressModeU = .ClampToEdge,
+			addressModeV = .ClampToEdge,
+			addressModeW = .ClampToEdge,
+			magFilter = .Nearest,
+			minFilter = .Nearest,
+			mipmapFilter = .Nearest,
+			maxAnisotropy = 1,
 		},
 	)
 }

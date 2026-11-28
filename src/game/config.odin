@@ -27,6 +27,8 @@ PICKUP_LIFETIME :: 10
 
 RETRY_CONFIRM_TIME :: 2.0
 
+GOD_DAMAGE_MULT :: 100
+
 FLOOR_CLEAR_DELAY  :: 2.0 // lets the boss explosion play out before the upgrade screen covers it
 FLOOR_HEAL         :: 0.3 // fraction of max HP restored on reaching a new floor
 FLOOR_HP_SCALE     :: 0.4

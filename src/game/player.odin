@@ -55,6 +55,7 @@ player_update :: proc(g: ^Game, input: platform.Input, mouse_world: Vec2, dt: f3
 		p.fire_cd = player_fire_interval(p^)
 		n := 1 + p.upgrades[.Multishot]
 		damage := player_damage(p^)
+		if g.god_mode do damage *= GOD_DAMAGE_MULT
 		for k in 0 ..< n {
 			spread := (f32(k) - f32(n - 1) * 0.5) * MULTISHOT_SPREAD
 			d := rotate(p.aim, spread + rand.float32_range(-0.04, 0.04))
@@ -66,7 +67,7 @@ player_update :: proc(g: ^Game, input: platform.Input, mouse_world: Vec2, dt: f3
 
 damage_player :: proc(g: ^Game, amount: f32) {
 	p := &g.player
-	if p.invuln > 0 || p.dash_t > 0 || g.over do return
+	if p.invuln > 0 || p.dash_t > 0 || g.over || g.god_mode do return
 	p.hp -= amount
 	p.invuln = INVULN_TIME
 	add_shake(g, 12)
