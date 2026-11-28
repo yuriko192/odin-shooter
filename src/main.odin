@@ -35,10 +35,11 @@ main :: proc() {
 	render_thread := thread.create_and_start_with_poly_data(&quit, render_loop)
 
 	// GLFW input and window calls must run on the main thread, so game logic lives here.
-	next := platform.time()
+	now := platform.time()
 	for !platform.should_close() {
 		defer free_all(context.temp_allocator)
 
+		next := now + LOGIC_DT
 		input := platform.poll()
 		game.update(&g, input, f32(LOGIC_DT))
 
@@ -46,12 +47,10 @@ main :: proc() {
 		game.draw(&g)
 		renderer.publish_frame()
 
-		next += LOGIC_DT
-		now := platform.time()
+		now = platform.time()
 		if next > now {
 			time.sleep(time.Duration((next - now) * f64(time.Second)))
-		} else if now - next > MAX_LOGIC_LAG {
-			next = now
+			now = next
 		}
 	}
 
