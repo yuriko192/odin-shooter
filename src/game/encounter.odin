@@ -1,8 +1,8 @@
 package game
 
+import "../renderer"
 import "core:math/linalg"
 import "core:math/rand"
-import "../renderer"
 
 Spawn :: struct {
 	pos:  Vec2,
@@ -16,7 +16,8 @@ encounter_update :: proc(g: ^Game, dt: f32) {
 		room := &lv.rooms[idx]
 		if rect_holds(room_rect(room^), g.player.pos) do lv.current = idx
 		// The inset keeps the player clear of the doorway so sealing never traps them in the corridor.
-		if room.state == .Unvisited && rect_holds(rect_inset(room_rect(room^), ENTER_INSET), g.player.pos) {
+		if room.state == .Unvisited &&
+		   rect_holds(rect_inset(room_rect(room^), ENTER_INSET), g.player.pos) {
 			enter_room(g, idx)
 		}
 	}
@@ -34,7 +35,7 @@ encounter_update :: proc(g: ^Game, dt: f32) {
 		room.state = .Cleared
 		lv.active = -1
 		level_rebuild_open(lv)
-		if !g.floor_done do show_banner(g, "ROOM CLEARED", COL_HEAL)
+		if !g.floor_cleared do show_banner(g, "ROOM CLEARED", COL_HEAL)
 	}
 }
 
@@ -64,8 +65,8 @@ boss_defeated :: proc(g: ^Game, pos: Vec2) {
 	clear(&g.spawns)
 	// Expired rather than removed: this runs from inside bullets_update's loop, which must not see the array shrink.
 	for &b in g.bullets do if !b.friendly do b.life = 0
-	g.floor_done = true
-	g.floor_done_t = FLOOR_CLEAR_DELAY
+	g.floor_cleared = true
+	g.floor_clear_t = FLOOR_CLEAR_DELAY
 	show_banner(g, "FLOOR CLEARED", COL_BOSS)
 	g.shake = MAX_SHAKE
 	burst(g, pos, COL_BOSS, 200, 800, 7)
@@ -117,6 +118,12 @@ spawns_draw :: proc(g: ^Game) {
 		col := ENEMY_STATS[s.kind].color
 		k := 1 - s.t / SPAWN_TELEGRAPH
 		size: f32 = 200 if s.kind == .Boss else 80
-		renderer.push(.Ring, s.pos, Vec2{size, size} * (1.2 - k), with_alpha(col, 0.3 + 0.7 * k), g.time * 4)
+		renderer.push(
+			.Ring,
+			s.pos,
+			Vec2{size, size} * (1.2 - k),
+			with_alpha(col, 0.3 + 0.7 * k),
+			g.time * 4,
+		)
 	}
 }

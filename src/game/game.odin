@@ -7,40 +7,40 @@ Vec2 :: [2]f32
 Color :: [4]f32
 
 Game :: struct {
-	player:       Player,
-	enemies:      [dynamic]Enemy,
-	bullets:      [dynamic]Bullet,
-	particles:    [dynamic]Particle,
-	pickups:      [dynamic]Pickup,
-	spawns:       [dynamic]Spawn,
-	cam:          Vec2,
-	cam_render:   Vec2,
+	player:        Player,
+	enemies:       [dynamic]Enemy,
+	bullets:       [dynamic]Bullet,
+	particles:     [dynamic]Particle,
+	pickups:       [dynamic]Pickup,
+	spawns:        [dynamic]Spawn,
+	cam:           Vec2,
+	cam_render:    Vec2,
 	// Logical size in screen points; only changes through the settings menu since the window is not resizable.
-	window_size:  Vec2,
-	half:         Vec2,
-	mouse:        Vec2,
-	shake:        f32,
-	level:        Level,
-	score:        int,
-	best:         int,
+	window_size:   Vec2,
+	half:          Vec2,
+	mouse:         Vec2,
+	shake:         f32,
+	level:         Level,
+	score:         int,
+	best:          int,
 	// Depth of the room being fought in; scales enemy stats.
-	threat:       int,
-	floor:        int,
+	threat:        int,
+	floor:         int,
 	// Set when the boss dies; the upgrade screen opens once floor_done_t runs out.
-	floor_done:   bool,
-	floor_done_t: f32,
-	upgrade:      Upgrade_Screen,
-	banner:       string,
+	floor_cleared: bool,
+	floor_clear_t: f32,
+	upgrade:       Upgrade_Screen,
+	banner:        string,
 	// Backs banners with formatted text, which must outlive the per-frame temp allocator.
-	banner_buf:   [32]u8,
-	banner_col:   Color,
-	banner_t:     f32,
-	time:         f32,
-	over:         bool,
-	paused:       bool,
+	banner_buf:    [32]u8,
+	banner_col:    Color,
+	banner_t:      f32,
+	time:          f32,
+	over:          bool,
+	paused:        bool,
 	// Counts down after a first retry press; a second press inside the window restarts.
-	retry_t:      f32,
-	menu:         Menu,
+	retry_t:       f32,
+	menu:          Menu,
 }
 
 init :: proc(g: ^Game, window_size: Vec2) {
@@ -74,7 +74,7 @@ reset :: proc(g: ^Game) {
 	g.best = best
 	g.threat = 0
 	g.floor = 1
-	g.floor_done = false
+	g.floor_cleared = false
 	g.upgrade = {}
 	g.banner_t = 0
 	g.over = false
@@ -115,10 +115,13 @@ update :: proc(g: ^Game, input: platform.Input, dt: f32) {
 		player_update(g, input, mouse_world, dt)
 		encounter_update(g, dt)
 	}
-	if g.floor_done && !g.over {
-		g.floor_done_t -= dt
-		if g.floor_done_t <= 0 do upgrade_open(g)
+
+	// Minor delay after floor is cleared
+	if g.floor_cleared && !g.over {
+		g.floor_clear_t -= dt
+		if g.floor_clear_t <= 0 do upgrade_open(g)
 	}
+
 	g.banner_t -= dt
 
 	spawns_update(g, dt)
@@ -132,7 +135,7 @@ update :: proc(g: ^Game, input: platform.Input, dt: f32) {
 
 next_floor :: proc(g: ^Game) {
 	g.floor += 1
-	g.floor_done = false
+	g.floor_cleared = false
 	clear(&g.enemies)
 	clear(&g.bullets)
 	clear(&g.pickups)
