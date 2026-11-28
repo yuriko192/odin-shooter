@@ -9,7 +9,7 @@ Menu_Screen :: enum {
 	Main,
 	Settings,
 	Controls,
-	Confirm_Retry,
+	Retry,
 }
 
 Menu :: struct {
@@ -101,8 +101,11 @@ menu_goto :: proc(g: ^Game, screen: Menu_Screen, sel: int) {
 menu_update :: proc(g: ^Game, input: platform.Input) {
 	m := &g.menu
 	// Hover only steals the selection when the cursor moves, so a parked cursor doesn't fight the keyboard.
-	moved := input.mouse != m.last_mouse
-	m.last_mouse = input.mouse
+	mouse_moved := false
+	if input.mouse != m.last_mouse {
+		mouse_moved = true
+		m.last_mouse = input.mouse
+	}
 
 	up := input.pressed[.Up] || input.pressed[.W]
 	down := input.pressed[.Down] || input.pressed[.S]
@@ -110,7 +113,7 @@ menu_update :: proc(g: ^Game, input: platform.Input) {
 	right := input.pressed[.Right] || input.pressed[.D]
 	confirm := input.pressed[.Enter] || input.pressed[.Space]
 	if input.mouse_left_pressed do m.pressed = true
-	click := input.mouse_left_released && m.pressed
+	mouse_click := input.mouse_left_released && m.pressed
 	if input.mouse_left_released do m.pressed = false
 
 	switch m.screen {
@@ -120,20 +123,36 @@ menu_update :: proc(g: ^Game, input: platform.Input) {
 			return
 		}
 		n := len(Main_Item)
-		if up do m.sel = (m.sel + n - 1) % n
-		if down do m.sel = (m.sel + 1) % n
 
-		hovered := -1
-		for i in 0 ..< n {
-			if rect_contains(button_rect(g, i), input.mouse) do hovered = i
+		// A click counts as mouse input even without movement, since the cursor is usually still when clicking.
+		if mouse_moved || mouse_click { 	// mouse selection
+			for i in 0 ..< n {
+				if !rect_contains(button_rect(g, i), input.mouse) do continue
+				m.sel = i
+				if mouse_click do main_activate(g, Main_Item(i))
+				break
+			}
+		} else { 	// keyboard selection
+			if up do m.sel = (m.sel + n - 1) % n
+			if down do m.sel = (m.sel + 1) % n
+			if confirm do main_activate(g, Main_Item(m.sel))
 		}
-		if hovered >= 0 && moved do m.sel = hovered
 
-		if click && hovered >= 0 {
-			m.sel = hovered
-			main_activate(g, Main_Item(m.sel))
-		} else if confirm {
-			main_activate(g, Main_Item(m.sel))
+	case .Retry:
+		if input.pressed[.Escape] {
+			menu_goto(g, .Main, int(Main_Item.Retry))
+			return
+		}
+		if mouse_moved || mouse_click { 	// mouse selection
+			for item in Confirm_Item {
+				if !rect_contains(confirm_button_rect(g, item), input.mouse) do continue
+				m.sel = int(item)
+				if mouse_click do confirm_activate(g, item)
+				break
+			}
+		} else { 	// keyboard selection
+			if left || right do m.sel = 1 - m.sel
+			if confirm do confirm_activate(g, Confirm_Item(m.sel))
 		}
 
 	case .Settings:
@@ -143,37 +162,38 @@ menu_update :: proc(g: ^Game, input: platform.Input) {
 		}
 		item := Settings_Item(m.sel)
 		can_apply := settings_dirty(g)
-		if up do m.sel = int(Settings_Item.Display)
-		if down && item == .Display do m.sel = int(Settings_Item.Apply if can_apply else Settings_Item.Cancel)
-		if (left || right) && item != .Display && can_apply {
-			m.sel = int(Settings_Item.Apply if item == .Cancel else Settings_Item.Cancel)
-		}
-
 		row, dec, inc := settings_rects(g)
-		if moved {
+		step := 0
+		activate: Maybe(Settings_Item)
+
+		if mouse_moved || mouse_click { 	// mouse selection
 			if rect_contains(row, input.mouse) do m.sel = int(Settings_Item.Display)
 			if rect_contains(settings_button_rect(g, .Cancel), input.mouse) do m.sel = int(Settings_Item.Cancel)
 			if can_apply && rect_contains(settings_button_rect(g, .Apply), input.mouse) do m.sel = int(Settings_Item.Apply)
-		}
 
-		step := 0
-		if item == .Display {
-			if left do step = -1
-			if right do step = 1
-		}
-		activate: Maybe(Settings_Item)
-		if confirm do activate = item
-		if click {
-			switch {
-			case rect_contains(dec, input.mouse):
-				step = -1
-			case rect_contains(inc, input.mouse), rect_contains(row, input.mouse):
-				step = 1
-			case rect_contains(settings_button_rect(g, .Cancel), input.mouse):
-				activate = .Cancel
-			case can_apply && rect_contains(settings_button_rect(g, .Apply), input.mouse):
-				activate = .Apply
+			if mouse_click {
+				switch {
+				case rect_contains(dec, input.mouse):
+					step = -1
+				case rect_contains(inc, input.mouse), rect_contains(row, input.mouse):
+					step = 1
+				case rect_contains(settings_button_rect(g, .Cancel), input.mouse):
+					activate = .Cancel
+				case can_apply && rect_contains(settings_button_rect(g, .Apply), input.mouse):
+					activate = .Apply
+				}
 			}
+		} else { 	// keyboard selection
+			if up do m.sel = int(Settings_Item.Display)
+			if down && item == .Display do m.sel = int(Settings_Item.Apply if can_apply else Settings_Item.Cancel)
+			if (left || right) && item != .Display && can_apply {
+				m.sel = int(Settings_Item.Apply if item == .Cancel else Settings_Item.Cancel)
+			}
+			if item == .Display {
+				if left do step = -1
+				if right do step = 1
+			}
+			if confirm do activate = item
 		}
 		if step != 0 {
 			if opt, ok := neighbor_option(m.pending, dir = step); ok do m.pending = opt
@@ -193,29 +213,10 @@ menu_update :: proc(g: ^Game, input: platform.Input) {
 
 	case .Controls:
 		back := controls_back_rect(g)
-		if input.pressed[.Escape] || confirm || (click && rect_contains(back, input.mouse)) {
+		if input.pressed[.Escape] || confirm || (mouse_click && rect_contains(back, input.mouse)) {
 			menu_goto(g, .Main, int(Main_Item.Controls))
 		}
 
-	case .Confirm_Retry:
-		if input.pressed[.Escape] {
-			menu_goto(g, .Main, int(Main_Item.Retry))
-			return
-		}
-		if left || right do m.sel = 1 - m.sel
-
-		hovered := -1
-		for item in Confirm_Item {
-			if rect_contains(confirm_button_rect(g, item), input.mouse) do hovered = int(item)
-		}
-		if hovered >= 0 && moved do m.sel = hovered
-
-		if click && hovered >= 0 {
-			m.sel = hovered
-			confirm_activate(g, Confirm_Item(m.sel))
-		} else if confirm {
-			confirm_activate(g, Confirm_Item(m.sel))
-		}
 	}
 }
 
@@ -239,7 +240,7 @@ main_activate :: proc(g: ^Game, item: Main_Item) {
 			reset(g)
 			menu_close(g)
 		} else {
-			menu_goto(g, .Confirm_Retry, int(Confirm_Item.Cancel))
+			menu_goto(g, .Retry, int(Confirm_Item.Cancel))
 		}
 	case .Settings:
 		menu_goto(g, .Settings, int(Settings_Item.Display))
@@ -399,7 +400,7 @@ menu_draw :: proc(g: ^Game) {
 		main_menu_draw(g, g.menu.sel)
 		hint_draw(g, "ENTER SELECT   ESC RESUME")
 
-	case .Confirm_Retry:
+	case .Retry:
 		renderer.draw_text_centered("RETRY", {g.half.x, g.half.y + CONFIRM_TITLE_Y}, 8, COL_WHITE)
 		confirm_draw(g)
 		hint_draw(g, "LEFT RIGHT CHOOSE   ENTER SELECT   ESC BACK")
