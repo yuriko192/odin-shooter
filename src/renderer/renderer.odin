@@ -3,10 +3,8 @@ package renderer
 import "base:runtime"
 import "core:fmt"
 import "core:sync"
-import "vendor:glfw"
 import mu "vendor:microui"
 import "vendor:wgpu"
-import "vendor:wgpu/glfwglue"
 
 SHADER :: #load("../../assets/shaders/shapes.wgsl", string)
 
@@ -40,26 +38,50 @@ GPU :: struct {
 @(private)
 gpu: GPU
 
-init :: proc(window: glfw.WindowHandle) {
+@(private)
+setup: struct {
+	framebuffer:      [2]i32,
+	device_requested: bool,
+	done:             bool,
+}
+
+// Starts setup; the adapter and device arrive through callbacks, so call `poll_ready` until it reports true.
+init :: proc(create_surface: proc(instance: wgpu.Instance) -> wgpu.Surface, framebuffer: [2]i32) {
 	gpu.instance = wgpu.CreateInstance(nil)
-	gpu.surface = glfwglue.GetSurface(gpu.instance, window)
+	gpu.surface = create_surface(gpu.instance)
+	setup = {framebuffer = framebuffer}
 
 	wgpu.InstanceRequestAdapter(
 		gpu.instance,
 		&{compatibleSurface = gpu.surface, powerPreference = .HighPerformance},
 		{mode = .AllowProcessEvents, callback = on_adapter},
 	)
-	for gpu.adapter == nil do wgpu.InstanceProcessEvents(gpu.instance)
+}
 
-	wgpu.AdapterRequestDevice(
-		gpu.adapter,
-		&{uncapturedErrorCallbackInfo = {callback = on_device_error}},
-		{mode = .AllowProcessEvents, callback = on_device},
-	)
-	for gpu.device == nil do wgpu.InstanceProcessEvents(gpu.instance)
+// Browsers deliver the callbacks only between frames, so setup advances one step per call instead of blocking.
+poll_ready :: proc() -> bool {
+	if setup.done do return true
+	when ODIN_OS != .JS do wgpu.InstanceProcessEvents(gpu.instance)
+	if gpu.adapter == nil do return false
+	if !setup.device_requested {
+		setup.device_requested = true
+		wgpu.AdapterRequestDevice(
+			gpu.adapter,
+			&{uncapturedErrorCallbackInfo = {callback = on_device_error}},
+			{mode = .AllowProcessEvents, callback = on_device},
+		)
+	}
+	if gpu.device == nil do return false
+	finish_init()
+	setup.done = true
+	return true
+}
+
+@(private)
+finish_init :: proc() {
 	gpu.queue = wgpu.DeviceGetQueue(gpu.device)
 
-	configure_surface(window)
+	configure_surface(setup.framebuffer)
 	create_pipeline()
 
 	gpu.uniform_buf = wgpu.DeviceCreateBuffer(
@@ -131,6 +153,7 @@ render_frame :: proc() {
 	case .Error:
 		panic("failed to acquire surface texture")
 	}
+	// The browser backend never sets a status, so it stays zero and matches no case above.
 	defer wgpu.TextureRelease(st.texture)
 
 	take_frame()
@@ -190,7 +213,7 @@ render_frame :: proc() {
 }
 
 @(private)
-configure_surface :: proc(window: glfw.WindowHandle) {
+configure_surface :: proc(framebuffer: [2]i32) {
 	caps, status := wgpu.SurfaceGetCapabilities(gpu.surface, gpu.adapter)
 	if status != .Success || caps.formatCount == 0 do panic("surface has no supported formats")
 	defer wgpu.SurfaceCapabilitiesFreeMembers(caps)
@@ -204,13 +227,12 @@ configure_surface :: proc(window: glfw.WindowHandle) {
 		}
 	}
 
-	fw, fh := glfw.GetFramebufferSize(window)
 	gpu.config = wgpu.SurfaceConfiguration {
 		device      = gpu.device,
 		format      = format,
 		usage       = {.RenderAttachment},
-		width       = u32(fw),
-		height      = u32(fh),
+		width       = u32(framebuffer.x),
+		height      = u32(framebuffer.y),
 		alphaMode   = caps.alphaModes[0],
 		presentMode = .Fifo,
 	}

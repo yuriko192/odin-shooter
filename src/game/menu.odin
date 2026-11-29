@@ -30,6 +30,9 @@ Main_Item :: enum {
 	Exit,
 }
 
+// Exit is last, so dropping it where quitting is impossible keeps every other item's index.
+MAIN_ITEM_COUNT :: len(Main_Item) when platform.CAN_QUIT else len(Main_Item) - 1
+
 MAIN_LABELS := [Main_Item]string {
 	.Resume   = "RESUME",
 	.Retry    = "RETRY",
@@ -122,7 +125,7 @@ menu_update :: proc(g: ^Game, input: platform.Input) {
 			menu_close(g)
 			return
 		}
-		n := len(Main_Item)
+		n := MAIN_ITEM_COUNT
 
 		// A click counts as mouse input even without movement, since the cursor is usually still when clicking.
 		if mouse_moved || mouse_click { 	// mouse selection
@@ -431,6 +434,7 @@ menu_draw :: proc(g: ^Game) {
 main_menu_draw :: proc(g: ^Game, sel: int) {
 	renderer.draw_text_centered("PAUSED", {g.half.x, g.half.y - 220}, 10, COL_WHITE)
 	for item, i in Main_Item {
+		if i >= MAIN_ITEM_COUNT do break
 		button_draw(button_rect(g, i), MAIN_LABELS[item], sel == i)
 	}
 }
