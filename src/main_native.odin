@@ -31,6 +31,9 @@ main :: proc() {
 
 		next := now + LOGIC_DT
 		input := platform.poll()
+		// The window manager may resize the window after a mode change has returned, e.g. entering fullscreen.
+		size := platform.logical_size()
+		g.window_size = {f32(size.x), f32(size.y)}
 		game.update(&g, input, f32(LOGIC_DT))
 
 		renderer.begin_frame(g.cam_render, g.window_size, g.time, platform.framebuffer_size())

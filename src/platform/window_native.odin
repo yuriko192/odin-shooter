@@ -61,6 +61,13 @@ framebuffer_size :: proc() -> [2]i32 {
 	return {i32(w), i32(h)}
 }
 
+// Logical window size in screen points, the unit game coordinates use. Window managers apply
+// size and fullscreen changes asynchronously, so this can change after a setter has returned.
+logical_size :: proc() -> [2]i32 {
+	w, h := glfw.GetWindowSize(window)
+	return {w, h}
+}
+
 window_mode :: proc() -> Window_Mode {
 	if glfw.GetWindowMonitor(window) != nil do return .Fullscreen
 	if bordered do return .Bordered_Fullscreen

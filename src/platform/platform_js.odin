@@ -111,7 +111,7 @@ framebuffer_size :: proc() -> [2]i32 {
 	return applied.framebuffer
 }
 
-// Logical canvas size in CSS pixels, the unit game coordinates use. Unlike native, the browser can change it at any time.
+// Logical canvas size in CSS pixels, the unit game coordinates use. The browser can change it at any time.
 logical_size :: proc() -> [2]i32 {
 	return applied.size
 }

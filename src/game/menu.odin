@@ -639,8 +639,7 @@ keyboard_layout :: proc() -> []Key_Cap {
 	key_add(&b, "SHIFT", 2.25, callout = {"DASH", .Bottom, 0, .Combat})
 	keys_add(&b, "ZXCVBN")
 	key_add(&b, "M", callout = {"MAP", .Top, 0, .System})
-	keys_add(&b, ",.")
-	key_add(&b, "/", callout = {"CHAT", .Top, 0, .System})
+	keys_add(&b, ",./")
 	key_add(&b, "SHIFT", 2.75)
 	key_row(&b)
 
